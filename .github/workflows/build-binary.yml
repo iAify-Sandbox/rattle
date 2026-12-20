@@ -1,0 +1,141 @@
+# Builds the Rattle compiler on standard GitHub-hosted runners (4 vCPU, 16 GiB, free for public repos).
+# The upstream bootstrap takes 4-6 h on 12 cores, so it is split into one job per stage; each job hands
+# build/ to the next as an artifact. If a job hits the 6 h limit, use "Re-run failed jobs": finished
+# stages are not repeated. The stage 2 compiler is published as soon as it exists, the final one after stage 5.
+name: build-binary
+on:
+  push:
+    branches: [ci/build-binary]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  RELEASE_TAG: build-${{ github.sha }}
+jobs:
+  stage1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+      - name: Run stage 1
+        run: bash .github/scripts/stage.sh 1
+      - name: Pack build directory
+        run: tar -I 'zstd -T0 -3' -cf build.tar.zst rattle/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-after-stage1
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 7
+  stage2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: stage1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-after-stage1
+      - name: Restore build directory
+        run: tar -I zstd -xf build.tar.zst
+      - name: Run stage 2
+        run: bash .github/scripts/stage.sh 2
+      - name: Publish stage 2 compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --prerelease --title "Rattle build ${GITHUB_SHA::7}" --notes "Built from upstream anthropics/rattle plus this workflow."
+          cp rattle/build/stage2/rattle rattle-stage2-linux-x86_64
+          sha256sum rattle-stage2-linux-x86_64 > rattle-stage2-linux-x86_64.sha256
+          gh release upload "$RELEASE_TAG" rattle-stage2-linux-x86_64 rattle-stage2-linux-x86_64.sha256 --clobber
+      - name: Pack build directory
+        run: tar -I 'zstd -T0 -3' -cf build.tar.zst rattle/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-after-stage2
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 7
+  stage3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: stage2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-after-stage2
+      - name: Restore build directory
+        run: tar -I zstd -xf build.tar.zst
+      - name: Run stage 3
+        run: bash .github/scripts/stage.sh 3
+      - name: Pack build directory
+        run: tar -I 'zstd -T0 -3' -cf build.tar.zst rattle/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-after-stage3
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 7
+  stage4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: stage3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-after-stage3
+      - name: Restore build directory
+        run: tar -I zstd -xf build.tar.zst
+      - name: Run stage 4
+        run: bash .github/scripts/stage.sh 4
+      - name: Pack build directory
+        run: tar -I 'zstd -T0 -3' -cf build.tar.zst rattle/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-after-stage4
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 7
+  stage5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    needs: stage4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-after-stage4
+      - name: Restore build directory
+        run: tar -I zstd -xf build.tar.zst
+      - name: Run stage 5
+        run: bash .github/scripts/stage.sh 5
+      - name: Publish final compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --prerelease --title "Rattle build ${GITHUB_SHA::7}" --notes "Built from upstream anthropics/rattle plus this workflow."
+          cp rattle/build/rattle rattle-linux-x86_64
+          sha256sum rattle-linux-x86_64 > rattle-linux-x86_64.sha256
+          gh release upload "$RELEASE_TAG" rattle-linux-x86_64 rattle-linux-x86_64.sha256 --clobber
