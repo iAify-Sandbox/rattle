@@ -7,12 +7,18 @@ on:
   push:
     branches: [ci/build-binary]
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: Run id whose build-after-stage1 artifact to resume from (skips stage 1)
+        default: ''
 permissions:
   contents: write
+  actions: read
 env:
   RELEASE_TAG: build-${{ github.sha }}
 jobs:
   stage1:
+    if: ${{ inputs.resume_run_id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -35,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     needs: stage1
+    if: ${{ !cancelled() && (needs.stage1.result == 'success' || (needs.stage1.result == 'skipped' && inputs.resume_run_id != '')) }}
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -44,6 +51,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: build-after-stage1
+          run-id: ${{ inputs.resume_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Restore build directory
         run: tar -I zstd -xf build.tar.zst
       - name: Run stage 2

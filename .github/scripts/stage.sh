@@ -5,13 +5,14 @@ set -euo pipefail
 cd "$(dirname "$0")/../../rattle"
 source bootstrap/steps.sh
 export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
+# Every job runs on a fresh runner, so install the musl target for the toolchain pinned by ../antt each time.
+(cd ../antt && rustup target add $musl)
 
 case "$1" in
   1)
     rm -rf build/stage{1..5}
     rm -f build/rattle
     mkdir -p build/stage{1..5}
-    (cd ../antt && rustup target add $musl)
     build_antt
     generate_sources
     bootstrap/mounts/generate.sh
