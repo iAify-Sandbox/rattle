@@ -30,5 +30,17 @@ class ValidateRunTest(unittest.TestCase):
                     validator.validate_run(run, 'owner/repo', self.sha)
 
 
+class WorkflowSafetyTest(unittest.TestCase):
+    def test_resume_id_passed_via_environment_in_both_stages(self):
+        workflow = (pathlib.Path(__file__).parent.parent / 'workflows' / 'build-binary.yml').read_text()
+        steps = workflow.split('- name: Verify resumed artifact source')[1:]
+        self.assertEqual(len(steps), 2)
+        for step in steps:
+            step = step.split('\n      - ', 1)[0]
+            self.assertIn('RESUME_RUN_ID: ${{ inputs.resume_run_id }}', step)
+            self.assertIn('run: python3 .github/scripts/validate-resume.py "$RESUME_RUN_ID"', step)
+            self.assertNotIn('${{ inputs.resume_run_id }}"', step)
+
+
 if __name__ == '__main__':
     unittest.main()
