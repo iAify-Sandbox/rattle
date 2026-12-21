@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       resume_run_id:
-        description: Run id containing the artifact from the stage before resume_stage
+        description: Run ID containing the prior stage artifact, built from the same revision
         default: ''
       resume_stage:
         description: First stage to run when resuming an artifact
@@ -49,6 +49,11 @@ jobs:
     if: ${{ !cancelled() && (needs.stage1.result == 'success' || (needs.stage1.result == 'skipped' && inputs.resume_run_id != '' && inputs.resume_stage == '2')) }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify resumed artifact source
+        if: ${{ inputs.resume_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/validate-resume.py "${{ inputs.resume_run_id }}"
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
@@ -85,6 +90,11 @@ jobs:
     if: ${{ !cancelled() && (needs.stage2.result == 'success' || (needs.stage2.result == 'skipped' && inputs.resume_run_id != '' && inputs.resume_stage == '3')) }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify resumed artifact source
+        if: ${{ inputs.resume_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/validate-resume.py "${{ inputs.resume_run_id }}"
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
