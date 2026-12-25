@@ -7,12 +7,23 @@ on:
   push:
     branches: [ci/build-binary]
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: Run ID containing the prior stage artifact, built from the same revision
+        default: ''
+      resume_stage:
+        description: First stage to run when resuming an artifact
+        type: choice
+        options: ['2', '3']
+        default: '2'
 permissions:
   contents: write
+  actions: read
 env:
   RELEASE_TAG: build-${{ github.sha }}
 jobs:
   stage1:
+    if: ${{ inputs.resume_run_id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -35,8 +46,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     needs: stage1
+    if: ${{ !cancelled() && (needs.stage1.result == 'success' || (needs.stage1.result == 'skipped' && inputs.resume_run_id != '' && inputs.resume_stage == '2')) }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify resumed artifact source
+        if: ${{ inputs.resume_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+        run: python3 .github/scripts/validate-resume.py "$RESUME_RUN_ID"
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
@@ -44,6 +62,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: build-after-stage1
+          run-id: ${{ inputs.resume_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Restore build directory
         run: tar -I zstd -xf build.tar.zst
       - name: Run stage 2
@@ -68,8 +88,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     needs: stage2
+    if: ${{ !cancelled() && (needs.stage2.result == 'success' || (needs.stage2.result == 'skipped' && inputs.resume_run_id != '' && inputs.resume_stage == '3')) }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify resumed artifact source
+        if: ${{ inputs.resume_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+        run: python3 .github/scripts/validate-resume.py "$RESUME_RUN_ID"
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
@@ -77,6 +104,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: build-after-stage2
+          run-id: ${{ inputs.resume_stage == '3' && inputs.resume_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Restore build directory
         run: tar -I zstd -xf build.tar.zst
       - name: Run stage 3
@@ -93,6 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     needs: stage3
+    if: ${{ !cancelled() && needs.stage3.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -118,6 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     needs: stage4
+    if: ${{ !cancelled() && needs.stage4.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
